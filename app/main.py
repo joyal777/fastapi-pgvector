@@ -5,7 +5,7 @@ import os
 from dotenv import load_dotenv
 
 from database import get_db, engine
-from models import Base, Document
+from models import Base, Document, User, Post
 import schemas
 
 load_dotenv()
@@ -93,3 +93,103 @@ async def root():
         "docs": "/docs",
         "endpoints": ["/ingest", "/search", "/health"]
     }
+
+@app.post("/users", response_model=schemas.UserResponse)
+async def create_user(
+    user: schemas.UserCreate,
+    db: Session = Depends(get_db)
+):
+    """Create a new user"""
+    db_user = User(
+        username=user.username,
+        email=user.email,
+        full_name=user.full_name
+    )
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+@app.get("/users/{user_id}", response_model=schemas.UserResponse)
+async def get_user(
+    user_id: int,
+    db: Session = Depends(get_db)
+):
+    """Get user by ID"""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+@app.get("/users", response_model=list[schemas.UserResponse])
+async def list_users(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db)
+):
+    """List all users"""
+    users = db.query(User).offset(skip).limit(limit).all()
+    return users
+
+# NEW: Post endpoints
+@app.post("/posts", response_model=schemas.PostResponse)
+async def create_post(
+    post: schemas.PostCreate,
+    db: Session = Depends(get_db)
+):
+    """Create a new post with embedding"""
+    # Generate embedding for post content
+    embedding = get_embedding(post.content)
+    
+    db_post = Post(
+        title=post.title,
+        content=post.content,
+        user_id=post.user_id,
+        embedding=embedding,
+        post_metadata=post.post_metadata
+    )
+    db.add(db_post)
+    db.commit()
+    db.refresh(db_post)
+    return db_post
+
+@app.get("/posts/{post_id}", response_model=schemas.PostResponse)
+async def get_post(
+    post_id: int,
+    db: Session = Depends(get_db)
+):
+    """Get post by ID"""
+    post = db.query(Post).filter(Post.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return post
+
+@app.post("/posts/search", response_model=schemas.SearchResponse)
+async def search_posts(
+    search: schemas.SearchQuery,
+    db: Session = Depends(get_db)
+):
+    """Search posts using vector similarity"""
+    query_embedding = get_embedding(search.query)
+    
+    results = db.query(
+        Post.id,
+        Post.title,
+        Post.content,
+        Post.post_metadata,
+        Post.embedding.cosine_distance(query_embedding).label('distance')
+    ).order_by(
+        Post.embedding.cosine_distance(query_embedding)
+    ).limit(search.k).all()
+    
+    hits = [
+        schemas.SearchResult(
+            id=r.id,
+            content=f"{r.title}: {r.content}",
+            distance=float(r.distance),
+            doc_metadata=r.post_metadata
+        )
+        for r in results
+    ]
+    
+    return schemas.SearchResponse(hits=hits)

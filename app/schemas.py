@@ -27,3 +27,36 @@ class SearchResult(BaseModel):
 
 class SearchResponse(BaseModel):
     hits: List[SearchResult]
+
+class UserCreate(BaseModel):
+    username: str
+    email: str
+    full_name: Optional[str] = None
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+    full_name: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class PostCreate(BaseModel):
+    title: str
+    content: str
+    user_id: int
+    metadata: Optional[Dict[str, Any]] = {}
+
+class PostResponse(BaseModel):
+    id: int
+    title: str
+    content: str
+    user_id: int
+    post_metadata: Optional[Dict[str, Any]] = {}
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
